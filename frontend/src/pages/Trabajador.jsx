@@ -1,6 +1,4 @@
-
 import { useEffect, useState } from 'react';
-
 import {
   ShoppingCart,
   Package,
@@ -22,7 +20,9 @@ import {
   Printer
 } from 'lucide-react';
 
-import { useInventario } from '../context/useInventario';
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3000'
+).replace(/\/$/, '');
 
 function Trabajador() {
   const {
@@ -691,11 +691,99 @@ function Trabajador() {
   }
 
   // LA CONFIRMACIÓN WEB NECESITA UN ENDPOINT PATCH
-  function confirmarPedidoWeb() {
-    alert(
-      'La confirmación de reservas web necesita una ruta en el backend para actualizar el estado de la venta. Todavía no se ha modificado en MySQL.'
-    );
+  
+async function confirmarPedidoWeb(venta) {
+  if (!venta?.id) {
+    alert('No se pudo identificar la reserva.');
+    return;
   }
+
+  const confirmar = window.confirm(
+    `¿Confirmas el pago y la entrega de la reserva V-${venta.id}?`
+  );
+
+  if (!confirmar) return;
+
+  try {
+    const respuesta = await fetch(
+      `${API_BASE_URL}/ventas/${venta.id}/estado`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          estado: 'Completada',
+        }),
+      }
+    );
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok) {
+      throw new Error(
+        Array.isArray(datos.message)
+          ? datos.message.join(', ')
+          : datos.message || 'No se pudo confirmar la reserva.'
+      );
+    }
+
+    await cargarVentas();
+    await cargarProductos();
+
+    alert('Reserva confirmada. El inventario fue actualizado.');
+
+  } catch (error) {
+    alert(error.message || 'Error al confirmar la reserva.');
+  }
+}
+
+async function cancelarReserva(venta) {
+  if (!venta?.id) {
+    alert('No se pudo identificar la reserva.');
+    return;
+  }
+
+  const confirmar = window.confirm(
+    `¿Deseas cancelar la reserva V-${venta.id}?`
+  );
+
+  if (!confirmar) return;
+
+  try {
+    const respuesta = await fetch(
+      `${API_BASE_URL}/ventas/${venta.id}/estado`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          estado: 'Cancelada',
+        }),
+      }
+    );
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok) {
+      throw new Error(
+        Array.isArray(datos.message)
+          ? datos.message.join(', ')
+          : datos.message || 'No se pudo cancelar la reserva.'
+      );
+    }
+
+    await cargarVentas();
+    await cargarProductos();
+
+    alert('Reserva cancelada correctamente.');
+
+  } catch (error) {
+    alert(error.message || 'Error al cancelar la reserva.');
+  }
+}
+
 
   // LA CANCELACIÓN WEB NECESITA UN ENDPOINT PATCH
   function cancelarReserva() {

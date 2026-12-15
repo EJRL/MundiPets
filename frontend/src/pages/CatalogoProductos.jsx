@@ -12,13 +12,14 @@ import {
   ShoppingCart,
   Trash2
 } from 'lucide-react';
+
 import { useInventario } from '../context/useInventario';
 
 const IMAGEN_PREDETERMINADA =
   'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?w=600';
 
 export default function CatalogoProductos() {
-  const { productos, ventas, setVentas } = useInventario();
+  const { productos, ventas, crearVenta } = useInventario();
   const navigate = useNavigate();
 
   const [categoria, setCategoria] = useState('Todos');
@@ -74,9 +75,12 @@ export default function CatalogoProductos() {
       }
 
       const unidades = (venta.items || []).reduce((suma, item) => {
-        const productoId = item.productoId ?? item.id;
+        const productoId =
+          item.productoId ??
+          item.producto_id ??
+          item.id;
 
-        return productoId === id
+        return Number(productoId) === Number(id)
           ? suma + Number(item.cantidad || 0)
           : suma;
       }, 0);
@@ -88,7 +92,7 @@ export default function CatalogoProductos() {
   // OBTENER STOCK DISPONIBLE PARA NUEVAS RESERVAS
   function obtenerStock(id) {
     const productoActual = productos.find(
-      (producto) => producto.id === id
+      (producto) => Number(producto.id) === Number(id)
     );
 
     if (!productoActual) return 0;
@@ -187,8 +191,10 @@ export default function CatalogoProductos() {
   }
 
   // REGISTRAR PEDIDO WEB COMO PENDIENTE
-  function finalizarPedido() {
-    const sesionGuardada = sessionStorage.getItem('usuarioAutenticado');
+  async function finalizarPedido() {
+    const sesionGuardada = sessionStorage.getItem(
+      'usuarioAutenticado'
+    );
 
     if (!sesionGuardada) {
       alert('Debes iniciar sesión para realizar una reserva.');
@@ -201,15 +207,21 @@ export default function CatalogoProductos() {
     try {
       clienteSesion = JSON.parse(sesionGuardada);
     } catch {
-      localStorage.removeItem('mundipets_cliente');
+      sessionStorage.removeItem('usuarioAutenticado');
+
       alert('Tu sesión no es válida. Inicia sesión nuevamente.');
       navigate('/login');
       return;
     }
 
-    if (!clienteSesion?.email) {
-      alert('Debes iniciar sesión nuevamente.');
-      navigate('/login');
+    if (
+      clienteSesion?.rol !== 'Cliente' ||
+      !Number.isInteger(Number(clienteSesion?.cliente_id)) ||
+      Number(clienteSesion.cliente_id) <= 0
+    ) {
+      alert(
+        'No se pudo identificar tu cuenta de cliente. Inicia sesión nuevamente.'
+      );
       return;
     }
 
@@ -233,54 +245,44 @@ export default function CatalogoProductos() {
       }
     }
 
-    const numeroPedido = `V-${Date.now()}`;
+    try {
+      const resultado = await crearVenta({
+        cliente_id: Number(clienteSesion.cliente_id),
+        trabajador_id: null,
+        origen: 'Web',
+        estado: 'Pendiente',
+        productos: carrito.map((item) => ({
+          producto_id: Number(item.id),
+          cantidad: Number(item.cantidad)
+        }))
+      });
 
-    const nuevaVenta = {
-      id: Date.now(),
-      numero: numeroPedido,
-      cliente: nombreCliente.trim(),
-      emailCliente: clienteSesion.email,
-      telefonoCliente: telefonoCliente.trim(),
-      fecha: new Date().toISOString().split('T')[0],
+      const numeroPedido = resultado?.id
+        ? `V-${resultado.id}`
+        : 'Reserva registrada';
 
-      productos: carrito
-        .map((item) => `${item.nombre} x${item.cantidad}`)
-        .join(', '),
+      setCarrito([]);
+      setNombreCliente('');
+      setTelefonoCliente('');
+      setDatosPedidoAbiertos(false);
+      setCarritoAbierto(false);
 
-      items: carrito.map((item) => ({
-        productoId: item.id,
-        id: item.id,
-        nombre: item.nombre,
-        cantidad: item.cantidad,
-        precio: Number(item.precio),
-        subtotal: Number(item.precio) * item.cantidad
-      })),
+      alert(
+        `¡Reserva registrada correctamente!\n\n` +
+        `Número de pedido: ${numeroPedido}\n` +
+        `Estado: Pendiente\n` +
+        `Total: Bs ${resultado?.total ?? totalCompra}\n\n` +
+        `Puedes recoger tus productos y realizar el pago en MundiPets.`
+      );
 
-      total: totalCompra,
-      estado: 'Pendiente',
-      origen: 'Web',
-      vendedor: 'Cliente web',
-      inventarioDescontado: false
-    };
+    } catch (error) {
+      console.error('Error al registrar reserva:', error);
 
-    setVentas((ventasActuales) => [
-      nuevaVenta,
-      ...ventasActuales
-    ]);
-
-    setCarrito([]);
-    setNombreCliente('');
-    setTelefonoCliente('');
-    setDatosPedidoAbiertos(false);
-    setCarritoAbierto(false);
-
-    alert(
-      `¡Reserva registrada correctamente!\n\n` +
-      `Número de pedido: ${numeroPedido}\n` +
-      `Estado: Pendiente\n` +
-      `Total: Bs ${totalCompra}\n\n` +
-      `Puedes recoger tus productos y realizar el pago en MundiPets.`
-    );
+      alert(
+        error.message ||
+        'No se pudo registrar la reserva. Intenta nuevamente.'
+      );
+    }
   }
 
   return (
@@ -713,7 +715,9 @@ export default function CatalogoProductos() {
                 {/* BOTÓN PARA INICIAR LA RESERVA */}
                 <button
                   onClick={() => {
-                    const sesion = sessionStorage.getItem('usuarioAutenticado');
+                    const sesion = sessionStorage.getItem(
+                      'usuarioAutenticado'
+                    );
 
                     if (!sesion) {
                       alert('Inicia sesión para reservar tus productos.');

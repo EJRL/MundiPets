@@ -1,9 +1,9 @@
-
 import {
   Controller,
   Get,
   Post,
   Delete,
+  Patch,
   Param,
   Body,
   ParseIntPipe,
@@ -15,13 +15,13 @@ import { VentasService } from './ventas.service';
 export class VentasController {
   constructor(private readonly ventasService: VentasService) {}
 
-  // Consultar ventas
+  // Consultar todas las ventas
   @Get()
   obtenerVentas() {
     return this.ventasService.obtenerVentas();
   }
 
-  // Registrar venta
+  // Registrar venta o reserva
   @Post()
   crearVenta(@Body() datos: {
     cliente_id?: number | null;
@@ -34,6 +34,17 @@ export class VentasController {
     }[];
   }) {
     return this.ventasService.crearVenta(datos);
+  }
+
+  // Confirmar o cancelar una reserva
+  @Patch(':id/estado')
+  actualizarEstado(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() datos: {
+      estado: 'Completada' | 'Cancelada';
+    },
+  ) {
+    return this.ventasService.actualizarEstado(id, datos.estado);
   }
 
   // Eliminar venta

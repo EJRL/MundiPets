@@ -1,5 +1,17 @@
-import { Injectable, Inject } from '@nestjs/common';
-import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+
+import {
+  Injectable,
+  Inject,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
+
+import type {
+  Pool,
+  PoolConnection,
+  ResultSetHeader,
+  RowDataPacket,
+} from 'mysql2/promise';
 
 @Injectable()
 export class VentasService {
@@ -48,7 +60,7 @@ export class VentasService {
     return ventas;
   }
 
-  // Registrar una venta
+  // Registrar una venta o reserva
   async crearVenta(datos: {
     cliente_id?: number | null;
     trabajador_id?: number | null;
@@ -60,7 +72,13 @@ export class VentasService {
     }[];
   }) {
     if (!datos.productos || datos.productos.length === 0) {
-      throw new Error('La venta debe contener al menos un producto.');
+      throw new BadRequestException(
+        'La venta debe contener al menos un producto.',
+      );
+    }
+
+    if (!['Pendiente', 'Completada'].includes(datos.estado)) {
+      throw new BadRequestException('Estado de venta no válido.');
     }
 
     const conexion = await this.db.getConnection();
@@ -69,7 +87,12 @@ export class VentasService {
       await conexion.beginTransaction();
 
       let total = 0;
-      const detalles = [];
+      const detalles: {
+        producto_id: number;
+        cantidad: number;
+        precio_unitario: number;
+        subtotal: number;
+      }[] = [];
 
       for (const item of datos.productos) {
         if (
@@ -78,7 +101,9 @@ export class VentasService {
           item.producto_id <= 0 ||
           item.cantidad <= 0
         ) {
-          throw new Error('Producto o cantidad no válidos.');
+          throw new BadRequestException(
+            'Producto o cantidad no válidos.',
+          );
         }
 
         const [filas] = await conexion.query<RowDataPacket[]>(
@@ -90,7 +115,9 @@ export class VentasService {
         );
 
         if (filas.length === 0 || filas[0].estado !== 'Activo') {
-          throw new Error('Uno de los productos no existe o está inactivo.');
+          throw new BadRequestException(
+            'Uno de los productos no existe o está inactivo.',
+          );
         }
 
         const producto = filas[0];
@@ -99,7 +126,7 @@ export class VentasService {
           datos.estado === 'Completada' &&
           Number(producto.stock) < item.cantidad
         ) {
-          throw new Error(
+          throw new BadRequestException(
             `Stock insuficiente para ${producto.nombre}. Disponible: ${producto.stock}`,
           );
         }
@@ -164,6 +191,120 @@ export class VentasService {
         total,
         estado: datos.estado,
       };
+
+    } catch (error) {
+      await conexion.rollback();
+      throw error;
+    } finally {
+      conexion.release();
+    }
+  }
+
+  // Confirmar o cancelar una reserva pendiente
+  async actualizarEstado(
+    id: number,
+    nuevoEstado: 'Completada' | 'Cancelada',
+  ) {
+    if (!['Completada', 'Cancelada'].includes(nuevoEstado)) {
+      throw new BadRequestException('Estado no válido.');
+    }
+
+    const conexion: PoolConnection = await this.db.getConnection();
+
+    try {
+      await conexion.beginTransaction();
+
+      const [ventas] = await conexion.query<RowDataPacket[]>(
+        `SELECT id, estado, origen
+         FROM ventas
+         WHERE id = ?
+         FOR UPDATE`,
+        [id],
+      );
+
+      if (ventas.length === 0) {
+        throw new NotFoundException('La venta no existe.');
+      }
+
+      const venta = ventas[0];
+
+      if (venta.origen !== 'Web') {
+        throw new BadRequestException(
+          'Esta operación solo permite modificar reservas web.',
+        );
+      }
+
+      if (venta.estado !== 'Pendiente') {
+        throw new BadRequestException(
+          `Esta reserva ya está ${venta.estado.toLowerCase()} y no se puede modificar.`,
+        );
+      }
+
+      if (nuevoEstado === 'Completada') {
+        const [detalles] = await conexion.query<RowDataPacket[]>(
+          `SELECT producto_id, cantidad
+           FROM detalle_venta
+           WHERE venta_id = ?`,
+          [id],
+        );
+
+        if (detalles.length === 0) {
+          throw new BadRequestException(
+            'La reserva no contiene productos.',
+          );
+        }
+
+        // Comprobar y descontar el stock dentro de la transacción
+        for (const item of detalles) {
+          const [productos] = await conexion.query<RowDataPacket[]>(
+            `SELECT id, nombre, stock
+             FROM productos
+             WHERE id = ?
+             FOR UPDATE`,
+            [item.producto_id],
+          );
+
+          if (productos.length === 0) {
+            throw new BadRequestException(
+              'Uno de los productos de la reserva ya no existe.',
+            );
+          }
+
+          const producto = productos[0];
+
+          if (Number(producto.stock) < Number(item.cantidad)) {
+            throw new BadRequestException(
+              `Stock insuficiente para ${producto.nombre}. Disponible: ${producto.stock}.`,
+            );
+          }
+
+          await conexion.query(
+            `UPDATE productos
+             SET stock = stock - ?
+             WHERE id = ?`,
+            [item.cantidad, item.producto_id],
+          );
+        }
+      }
+
+      await conexion.query(
+        `UPDATE ventas
+         SET estado = ?
+         WHERE id = ?`,
+        [nuevoEstado, id],
+      );
+
+      await conexion.commit();
+
+      return {
+        mensaje:
+          nuevoEstado === 'Completada'
+            ? 'Reserva confirmada y stock actualizado correctamente.'
+            : 'Reserva cancelada correctamente.',
+        id,
+        estado: nuevoEstado,
+      };
+
     } catch (error) {
       await conexion.rollback();
       throw error;
@@ -180,12 +321,15 @@ export class VentasService {
       await conexion.beginTransaction();
 
       const [ventas] = await conexion.query<RowDataPacket[]>(
-        `SELECT id, estado FROM ventas WHERE id = ? FOR UPDATE`,
+        `SELECT id, estado
+         FROM ventas
+         WHERE id = ?
+         FOR UPDATE`,
         [id],
       );
 
       if (ventas.length === 0) {
-        throw new Error('La venta no existe.');
+        throw new NotFoundException('La venta no existe.');
       }
 
       const [detalles] = await conexion.query<RowDataPacket[]>(
@@ -218,7 +362,10 @@ export class VentasService {
 
       await conexion.commit();
 
-      return { mensaje: 'Venta eliminada correctamente.' };
+      return {
+        mensaje: 'Venta eliminada correctamente.',
+      };
+
     } catch (error) {
       await conexion.rollback();
       throw error;

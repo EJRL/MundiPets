@@ -8,11 +8,17 @@ import {
 export const InventarioContext = createContext(null);
 
 // DIRECCIONES DEL BACKEND
-const API_PRODUCTOS = 'http://localhost:3000/productos';
-const API_MASCOTAS = 'http://localhost:3000/mascotas';
-const API_CLIENTES = 'http://localhost:3000/clientes';
-const API_VENTAS = 'http://localhost:3000/ventas';
-const API_FACTURAS = 'http://localhost:3000/facturas';
+
+// DIRECCIÓN DEL BACKEND
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3000'
+).replace(/\/$/, '');
+
+const API_PRODUCTOS = `${API_BASE_URL}/productos`;
+const API_MASCOTAS = `${API_BASE_URL}/mascotas`;
+const API_CLIENTES = `${API_BASE_URL}/clientes`;
+const API_VENTAS = `${API_BASE_URL}/ventas`;
+const API_FACTURAS = `${API_BASE_URL}/facturas`;
 
 // CATEGORÍAS
 const categoriasIDs = {

@@ -201,7 +201,7 @@ export default function CatalogoProductos() {
     try {
       clienteSesion = JSON.parse(sesionGuardada);
     } catch {
-      sessionStorage.removeItem('usuarioAutenticado');
+      localStorage.removeItem('mundipets_cliente');
       alert('Tu sesión no es válida. Inicia sesión nuevamente.');
       navigate('/login');
       return;
@@ -713,7 +713,7 @@ export default function CatalogoProductos() {
                 {/* BOTÓN PARA INICIAR LA RESERVA */}
                 <button
                   onClick={() => {
-                    const sesion = localStorage.getItem('mundipets_cliente');
+                    const sesion = sessionStorage.getItem('usuarioAutenticado');
 
                     if (!sesion) {
                       alert('Inicia sesión para reservar tus productos.');

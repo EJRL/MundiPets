@@ -19,7 +19,7 @@ import {
   UserPlus,
   Printer
 } from 'lucide-react';
-
+import { useInventario } from '../context/useInventario';
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:3000'
 ).replace(/\/$/, '');
@@ -691,7 +691,6 @@ function Trabajador() {
   }
 
   // LA CONFIRMACIÓN WEB NECESITA UN ENDPOINT PATCH
-  
 async function confirmarPedidoWeb(venta) {
   if (!venta?.id) {
     alert('No se pudo identificar la reserva.');
@@ -783,14 +782,8 @@ async function cancelarReserva(venta) {
     alert(error.message || 'Error al cancelar la reserva.');
   }
 }
-
-
   // LA CANCELACIÓN WEB NECESITA UN ENDPOINT PATCH
-  function cancelarReserva() {
-    alert(
-      'La cancelación de reservas web necesita una ruta en el backend para actualizar el estado de la venta. Todavía no se ha modificado en MySQL.'
-    );
-  }
+
 
   // BUSCAR FACTURA DE UNA VENTA
   function obtenerFacturaVenta(venta) {

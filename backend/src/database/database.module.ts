@@ -19,13 +19,23 @@ export const MYSQL_POOL = 'MYSQL_POOL';
           waitForConnections: true,
           connectionLimit: 10,
           queueLimit: 0,
+
+          // SSL para TiDB Cloud
+          ...(process.env.DB_SSL_CA
+            ? {
+                ssl: {
+                  ca: process.env.DB_SSL_CA,
+                  rejectUnauthorized: true,
+                },
+              }
+            : {}),
         });
 
         try {
           const connection = await pool.getConnection();
           connection.release();
 
-          console.log('MySQL conectado correctamente a MundiPets');
+          console.log('Base de datos conectada correctamente a MundiPets');
 
           return pool;
         } catch (error) {

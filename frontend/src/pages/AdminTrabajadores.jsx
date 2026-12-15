@@ -17,7 +17,11 @@ import {
   UserCheck
 } from 'lucide-react';
 
-const API_URL = 'http://localhost:3000/trabajadores';
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3000'
+).replace(/\/$/, '');
+
+const API_URL = `${API_BASE_URL}/trabajadores`;
 
 function AdminTrabajadores() {
   const formularioInicial = {

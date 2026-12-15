@@ -2,6 +2,10 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3000'
+).replace(/\/$/, '');
+
 export default function Login() {
   const navigate = useNavigate();
 
@@ -33,7 +37,7 @@ export default function Login() {
     try {
       setCargando(true);
 
-      const respuesta = await fetch('http://localhost:3000/auth/login', {
+      const respuesta = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -3,6 +3,10 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PawPrint, LockKeyhole, User } from 'lucide-react';
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3000'
+).replace(/\/$/, '');
+
 function LoginPersonal() {
   const navigate = useNavigate();
 
@@ -21,7 +25,7 @@ function LoginPersonal() {
     try {
       setCargando(true);
 
-      const respuesta = await fetch('http://localhost:3000/auth/login', {
+      const respuesta = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

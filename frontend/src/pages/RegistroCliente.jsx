@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PawPrint, UserPlus, ArrowLeft } from 'lucide-react';
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3000'
+).replace(/\/$/, '');
 export default function RegistroCliente() {
   const navigate = useNavigate();
 
@@ -44,7 +47,7 @@ export default function RegistroCliente() {
       setCargando(true);
 
       const respuesta = await fetch(
-        'http://localhost:3000/clientes/registrar-cuenta',
+        `${API_BASE_URL}/clientes/registrar-cuenta`,
         {
           method: 'POST',
           headers: {

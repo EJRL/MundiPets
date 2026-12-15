@@ -188,7 +188,7 @@ export default function CatalogoProductos() {
 
   // REGISTRAR PEDIDO WEB COMO PENDIENTE
   function finalizarPedido() {
-    const sesionGuardada = localStorage.getItem('mundipets_cliente');
+    const sesionGuardada = sessionStorage.getItem('usuarioAutenticado');
 
     if (!sesionGuardada) {
       alert('Debes iniciar sesión para realizar una reserva.');
@@ -201,7 +201,7 @@ export default function CatalogoProductos() {
     try {
       clienteSesion = JSON.parse(sesionGuardada);
     } catch {
-      localStorage.removeItem('mundipets_cliente');
+      sessionStorage.removeItem('usuarioAutenticado');
       alert('Tu sesión no es válida. Inicia sesión nuevamente.');
       navigate('/login');
       return;

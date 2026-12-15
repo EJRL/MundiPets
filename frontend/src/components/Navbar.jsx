@@ -7,7 +7,7 @@ function Navbar() {
   const [menuAbierto, setMenuAbierto] = useState(false);
 
   const sesionActiva = Boolean(
-    localStorage.getItem('mundipets_cliente')
+  sessionStorage.getItem('usuarioAutenticado')
   );
 
   const rutaCliente = sesionActiva ? '/cliente' : '/login';

@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   TrendingUp,
   ShoppingCart,
@@ -9,100 +9,564 @@ import {
   Package,
   DollarSign,
   ChartNoAxesCombined,
-  ArrowUpRight,
-  ArrowDownRight
+  FileDown,
+  RefreshCw
 } from 'lucide-react';
+
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3000'
+).replace(/\/$/, '');
+
+const COLORES = [
+  'bg-blue-500',
+  'bg-purple-500',
+  'bg-orange-500',
+  'bg-green-500',
+  'bg-pink-500',
+  'bg-yellow-500',
+  'bg-cyan-500',
+  'bg-indigo-500'
+];
+
+const COLORES_HEX = [
+  '#3b82f6',
+  '#a855f7',
+  '#f97316',
+  '#22c55e',
+  '#ec4899',
+  '#eab308',
+  '#06b6d4',
+  '#6366f1'
+];
+
+// Convierte fechas del backend a fechas locales sin alterar el día.
+function convertirFecha(valor) {
+  if (!valor) return null;
+
+  const texto = String(valor);
+  const coincidencia = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  if (coincidencia) {
+    const [, anio, mes, dia] = coincidencia;
+
+    return new Date(
+      Number(anio),
+      Number(mes) - 1,
+      Number(dia)
+    );
+  }
+
+  const fecha = new Date(valor);
+
+  if (Number.isNaN(fecha.getTime())) return null;
+
+  return new Date(
+    fecha.getFullYear(),
+    fecha.getMonth(),
+    fecha.getDate()
+  );
+}
+
+function obtenerInicioPeriodo(periodo) {
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+
+  if (periodo === '7 días') {
+    const inicio = new Date(hoy);
+    inicio.setDate(inicio.getDate() - 6);
+    return inicio;
+  }
+
+  if (periodo === '30 días') {
+    const inicio = new Date(hoy);
+    inicio.setDate(inicio.getDate() - 29);
+    return inicio;
+  }
+
+  return new Date(hoy.getFullYear(), hoy.getMonth() - 11, 1);
+}
+
+function formatoMoneda(cantidad) {
+  return `Bs ${Number(cantidad || 0).toLocaleString('es-BO', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+function obtenerNumero(valor) {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : 0;
+}
+
+function contarPorEstado(registros, estados) {
+  return estados.map((estado) => ({
+    nombre: estado.nombre,
+    cantidad: registros.filter(
+      (registro) =>
+        String(registro.estado || '').toLowerCase() ===
+        estado.valor.toLowerCase()
+    ).length,
+    color: estado.color
+  }));
+}
 
 function AdminEstadisticas() {
   const [periodo, setPeriodo] = useState('12 meses');
 
-  // DATOS DE VENTAS POR PERIODO
-  const ventasPorPeriodo = {
-    '7 días': [
-      { mes: 'Lun', ventas: 320 },
-      { mes: 'Mar', ventas: 450 },
-      { mes: 'Mié', ventas: 280 },
-      { mes: 'Jue', ventas: 600 },
-      { mes: 'Vie', ventas: 520 },
-      { mes: 'Sáb', ventas: 750 },
-      { mes: 'Dom', ventas: 400 }
-    ],
-    '30 días': [
-      { mes: 'Sem 1', ventas: 1800 },
-      { mes: 'Sem 2', ventas: 2400 },
-      { mes: 'Sem 3', ventas: 2100 },
-      { mes: 'Sem 4', ventas: 3200 }
-    ],
-    '12 meses': [
-      { mes: 'Ene', ventas: 2800 },
-      { mes: 'Feb', ventas: 3200 },
-      { mes: 'Mar', ventas: 2500 },
-      { mes: 'Abr', ventas: 3900 },
-      { mes: 'May', ventas: 4200 },
-      { mes: 'Jun', ventas: 3600 },
-      { mes: 'Jul', ventas: 4800 },
-      { mes: 'Ago', ventas: 4100 },
-      { mes: 'Sep', ventas: 5200 },
-      { mes: 'Oct', ventas: 4600 },
-      { mes: 'Nov', ventas: 5800 },
-      { mes: 'Dic', ventas: 6500 }
-    ]
-  };
+  const [ventas, setVentas] = useState([]);
+  const [clientes, setClientes] = useState([]);
+  const [mascotasRegistradas, setMascotasRegistradas] = useState([]);
+  const [productosRegistrados, setProductosRegistrados] = useState([]);
+  const [citasRegistradas, setCitasRegistradas] = useState([]);
 
-  const ventasActuales = ventasPorPeriodo[periodo];
-  const ventaMaxima = Math.max(...ventasActuales.map(item => item.ventas));
+  const [cargando, setCargando] = useState(true);
+  const [generandoPDF, setGenerandoPDF] = useState(false);
+  const [error, setError] = useState('');
 
-  // DATOS DE PRODUCTOS
-  const productos = [
-    { nombre: 'Alimentos', cantidad: 45, color: 'bg-blue-500' },
-    { nombre: 'Juguetes', cantidad: 25, color: 'bg-purple-500' },
-    { nombre: 'Accesorios', cantidad: 18, color: 'bg-orange-500' },
-    { nombre: 'Higiene', cantidad: 12, color: 'bg-green-500' }
-  ];
+  // CARGAR DATOS REALES DEL BACKEND
+  async function cargarEstadisticas() {
+    setCargando(true);
+    setError('');
+
+    try {
+      const endpoints = [
+        '/ventas',
+        '/clientes',
+        '/mascotas',
+        '/productos',
+        '/citas'
+      ];
+
+      const respuestas = await Promise.all(
+        endpoints.map((endpoint) =>
+          fetch(`${API_BASE_URL}${endpoint}`)
+        )
+      );
+
+      const respuestaFallida = respuestas.find(
+        (respuesta) => !respuesta.ok
+      );
+
+      if (respuestaFallida) {
+        throw new Error(
+          `Error al consultar el servidor (${respuestaFallida.status}).`
+        );
+      }
+
+      const datos = await Promise.all(
+        respuestas.map((respuesta) => respuesta.json())
+      );
+
+      const [ventasData, clientesData, mascotasData, productosData, citasData] =
+        datos;
+
+      setVentas(Array.isArray(ventasData) ? ventasData : []);
+      setClientes(Array.isArray(clientesData) ? clientesData : []);
+      setMascotasRegistradas(
+        Array.isArray(mascotasData) ? mascotasData : []
+      );
+      setProductosRegistrados(
+        Array.isArray(productosData) ? productosData : []
+      );
+      setCitasRegistradas(Array.isArray(citasData) ? citasData : []);
+
+    } catch (err) {
+      console.error('Error cargando estadísticas:', err);
+      setError(
+        err.message ||
+        'No se pudieron cargar las estadísticas.'
+      );
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargarEstadisticas();
+  }, []);
+
+  // VENTAS COMPLETADAS DEL PERIODO
+  const ventasDelPeriodo = useMemo(() => {
+    const inicio = obtenerInicioPeriodo(periodo);
+    const hoy = new Date();
+    hoy.setHours(23, 59, 59, 999);
+
+    return ventas.filter((venta) => {
+      const estado = String(venta.estado || '').toLowerCase();
+      const fecha = convertirFecha(venta.fecha);
+
+      return (
+        estado === 'completada' &&
+        fecha &&
+        fecha >= inicio &&
+        fecha <= hoy
+      );
+    });
+  }, [ventas, periodo]);
+
+  const ingresosTotales = ventasDelPeriodo.reduce(
+    (total, venta) => total + obtenerNumero(venta.total),
+    0
+  );
+
+  const totalVentas = ventasDelPeriodo.length;
+
+  // GENERAR DATOS DEL GRÁFICO SEGÚN EL PERIODO
+  const ventasActuales = useMemo(() => {
+    const inicio = obtenerInicioPeriodo(periodo);
+    const resultados = [];
+
+    if (periodo === '7 días') {
+      const nombresDias = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+      for (let i = 0; i < 7; i++) {
+        const fecha = new Date(inicio);
+        fecha.setDate(inicio.getDate() + i);
+
+        const total = ventasDelPeriodo
+          .filter((venta) => {
+            const fechaVenta = convertirFecha(venta.fecha);
+            return fechaVenta && fechaVenta.getTime() === fecha.getTime();
+          })
+          .reduce(
+            (suma, venta) => suma + obtenerNumero(venta.total),
+            0
+          );
+
+        resultados.push({
+          mes: nombresDias[fecha.getDay()],
+          ventas: total
+        });
+      }
+
+      return resultados;
+    }
+
+    if (periodo === '30 días') {
+      for (let i = 0; i < 5; i++) {
+        const fechaInicio = new Date(inicio);
+        fechaInicio.setDate(inicio.getDate() + i * 7);
+
+        const fechaFin = new Date(fechaInicio);
+        fechaFin.setDate(fechaFin.getDate() + 6);
+        fechaFin.setHours(23, 59, 59, 999);
+
+        const total = ventasDelPeriodo
+          .filter((venta) => {
+            const fechaVenta = convertirFecha(venta.fecha);
+
+            return (
+              fechaVenta &&
+              fechaVenta >= fechaInicio &&
+              fechaVenta <= fechaFin
+            );
+          })
+          .reduce(
+            (suma, venta) => suma + obtenerNumero(venta.total),
+            0
+          );
+
+        resultados.push({
+          mes: `Sem ${i + 1}`,
+          ventas: total
+        });
+      }
+
+      return resultados;
+    }
+
+    const nombresMeses = [
+      'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
+      'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'
+    ];
+
+    for (let i = 0; i < 12; i++) {
+      const fecha = new Date(
+        inicio.getFullYear(),
+        inicio.getMonth() + i,
+        1
+      );
+
+      const total = ventasDelPeriodo
+        .filter((venta) => {
+          const fechaVenta = convertirFecha(venta.fecha);
+
+          return (
+            fechaVenta &&
+            fechaVenta.getFullYear() === fecha.getFullYear() &&
+            fechaVenta.getMonth() === fecha.getMonth()
+          );
+        })
+        .reduce(
+          (suma, venta) => suma + obtenerNumero(venta.total),
+          0
+        );
+
+      resultados.push({
+        mes: nombresMeses[fecha.getMonth()],
+        ventas: total
+      });
+    }
+
+    return resultados;
+  }, [ventasDelPeriodo, periodo]);
+
+  const ventaMaxima = Math.max(
+    1,
+    ...ventasActuales.map((item) => item.ventas)
+  );
+
+  // PRODUCTOS POR CATEGORÍA
+  const productos = useMemo(() => {
+    const activos = productosRegistrados.filter(
+      (producto) =>
+        String(producto.estado || '').toLowerCase() === 'activo'
+    );
+
+    const agrupados = {};
+
+    activos.forEach((producto) => {
+      const categoria = producto.categoria || 'Sin categoría';
+
+      agrupados[categoria] = (agrupados[categoria] || 0) + 1;
+    });
+
+    return Object.entries(agrupados).map(
+      ([nombre, cantidad], index) => ({
+        nombre,
+        cantidad,
+        color: COLORES[index % COLORES.length]
+      })
+    );
+  }, [productosRegistrados]);
 
   const totalProductos = productos.reduce(
     (total, producto) => total + producto.cantidad,
     0
   );
 
-  // DATOS DE MASCOTAS
-  const mascotas = [
-    { nombre: 'Disponibles', cantidad: 18, color: 'bg-blue-500' },
-    { nombre: 'Adoptadas', cantidad: 12, color: 'bg-green-500' },
-    { nombre: 'En revisión', cantidad: 4, color: 'bg-yellow-500' }
-  ];
-
-  // DATOS DE CITAS
-  const citas = [
-    { nombre: 'Pendientes', cantidad: 8, color: 'bg-yellow-500' },
-    { nombre: 'Confirmadas', cantidad: 15, color: 'bg-blue-500' },
-    { nombre: 'Completadas', cantidad: 22, color: 'bg-green-500' }
-  ];
-
-  const totalMascotas = mascotas.reduce(
-    (total, mascota) => total + mascota.cantidad,
-    0
+  // MASCOTAS POR ESTADO
+  const mascotas = useMemo(
+    () =>
+      contarPorEstado(mascotasRegistradas, [
+        {
+          nombre: 'Disponibles',
+          valor: 'Disponible',
+          color: 'bg-blue-500'
+        },
+        {
+          nombre: 'Adoptadas',
+          valor: 'Adoptada',
+          color: 'bg-green-500'
+        },
+        {
+          nombre: 'No disponibles',
+          valor: 'No disponible',
+          color: 'bg-yellow-500'
+        }
+      ]),
+    [mascotasRegistradas]
   );
 
-  const totalCitas = citas.reduce(
-    (total, cita) => total + cita.cantidad,
-    0
+  const totalMascotas = mascotasRegistradas.length;
+
+  // CITAS POR ESTADO
+  const citas = useMemo(
+    () =>
+      contarPorEstado(citasRegistradas, [
+        {
+          nombre: 'Pendientes',
+          valor: 'Pendiente',
+          color: 'bg-yellow-500'
+        },
+        {
+          nombre: 'Confirmadas',
+          valor: 'Confirmada',
+          color: 'bg-blue-500'
+        },
+        {
+          nombre: 'Completadas',
+          valor: 'Completada',
+          color: 'bg-green-500'
+        },
+        {
+          nombre: 'Canceladas',
+          valor: 'Cancelada',
+          color: 'bg-red-500'
+        }
+      ]),
+    [citasRegistradas]
   );
 
-  // FORMATO DE MONEDA
-  const formatoMoneda = (cantidad) => {
-    return `Bs ${cantidad.toLocaleString('es-BO')}`;
-  };
+  const totalCitas = citasRegistradas.length;
+
+  // PORCENTAJES PARA EL GRÁFICO CIRCULAR
+  const segmentosMascotas = useMemo(() => {
+    if (totalMascotas === 0) {
+      return 'conic-gradient(#e5e7eb 0% 100%)';
+    }
+
+    let acumulado = 0;
+
+    const segmentos = mascotas.map((mascota, index) => {
+      const porcentaje = (mascota.cantidad / totalMascotas) * 100;
+      const inicio = acumulado;
+      acumulado += porcentaje;
+
+      return `${COLORES_HEX[index]} ${inicio}% ${acumulado}%`;
+    });
+
+    return `conic-gradient(${segmentos.join(', ')})`;
+  }, [mascotas, totalMascotas]);
 
   // BARRA DE PROGRESO
   const BarraProgreso = ({ cantidad, total, color }) => (
     <div className="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
       <div
         className={`${color} h-2.5 rounded-full transition-all duration-500`}
-        style={{ width: `${total > 0 ? (cantidad / total) * 100 : 0}%` }}
+        style={{
+          width: `${total > 0 ? (cantidad / total) * 100 : 0}%`
+        }}
       />
     </div>
   );
+
+  // GENERAR REPORTE PDF
+  async function generarPDF() {
+    setGenerandoPDF(true);
+
+    try {
+      const documento = new jsPDF();
+
+      documento.setFontSize(20);
+      documento.setFont('helvetica', 'bold');
+      documento.text('MundiPets - Reporte de Estadísticas', 14, 20);
+
+      documento.setFontSize(10);
+      documento.setFont('helvetica', 'normal');
+
+      documento.text(
+        `Fecha de generación: ${new Date().toLocaleDateString('es-BO')}`,
+        14,
+        29
+      );
+
+      documento.text(`Periodo: ${periodo}`, 14, 35);
+
+      autoTable(documento, {
+        startY: 43,
+        head: [['Indicador', 'Resultado']],
+        body: [
+          ['Ingresos de ventas completadas', formatoMoneda(ingresosTotales)],
+          ['Ventas completadas', String(totalVentas)],
+          ['Clientes registrados', String(clientes.length)],
+          ['Mascotas activas registradas', String(totalMascotas)],
+          ['Productos activos', String(totalProductos)],
+          ['Citas registradas', String(totalCitas)]
+        ],
+        theme: 'grid',
+        headStyles: {
+          fillColor: [37, 99, 235]
+        }
+      });
+
+      let posicionY = documento.lastAutoTable.finalY + 12;
+
+      autoTable(documento, {
+        startY: posicionY,
+        head: [['Periodo', 'Ingresos']],
+        body: ventasActuales.map((item) => [
+          item.mes,
+          formatoMoneda(item.ventas)
+        ]),
+        theme: 'grid',
+        headStyles: {
+          fillColor: [37, 99, 235]
+        },
+        didDrawPage: () => {
+          documento.setFontSize(9);
+          documento.text(
+            'MundiPets - Reporte generado por el sistema',
+            14,
+            documento.internal.pageSize.height - 10
+          );
+        }
+      });
+
+      posicionY = documento.lastAutoTable.finalY + 12;
+
+      if (posicionY > 240) {
+        documento.addPage();
+        posicionY = 20;
+      }
+
+      autoTable(documento, {
+        startY: posicionY,
+        head: [['Categoría de producto', 'Cantidad']],
+        body: productos.length
+          ? productos.map((producto) => [
+              producto.nombre,
+              String(producto.cantidad)
+            ])
+          : [['Sin productos activos', '0']],
+        theme: 'grid',
+        headStyles: {
+          fillColor: [37, 99, 235]
+        }
+      });
+
+      posicionY = documento.lastAutoTable.finalY + 12;
+
+      if (posicionY > 240) {
+        documento.addPage();
+        posicionY = 20;
+      }
+
+      autoTable(documento, {
+        startY: posicionY,
+        head: [['Estado de mascotas', 'Cantidad']],
+        body: mascotas.map((mascota) => [
+          mascota.nombre,
+          String(mascota.cantidad)
+        ]),
+        theme: 'grid',
+        headStyles: {
+          fillColor: [37, 99, 235]
+        }
+      });
+
+      posicionY = documento.lastAutoTable.finalY + 12;
+
+      if (posicionY > 240) {
+        documento.addPage();
+        posicionY = 20;
+      }
+
+      autoTable(documento, {
+        startY: posicionY,
+        head: [['Estado de citas', 'Cantidad']],
+        body: citas.map((cita) => [
+          cita.nombre,
+          String(cita.cantidad)
+        ]),
+        theme: 'grid',
+        headStyles: {
+          fillColor: [37, 99, 235]
+        }
+      });
+
+      documento.save('Reporte_Estadisticas_MundiPets.pdf');
+
+    } catch (err) {
+      console.error('Error generando PDF:', err);
+      alert('No se pudo generar el reporte PDF.');
+    } finally {
+      setGenerandoPDF(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-gray-100 p-6">
@@ -118,20 +582,63 @@ function AdminEstadisticas() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-3 py-2">
-          <CalendarDays size={19} className="text-blue-600" />
-
-          <select
-            value={periodo}
-            onChange={(e) => setPeriodo(e.target.value)}
-            className="bg-transparent outline-none text-gray-700 font-medium cursor-pointer"
+        <div className="flex flex-col sm:flex-row gap-3">
+          <button
+            onClick={cargarEstadisticas}
+            disabled={cargando}
+            className="flex items-center justify-center gap-2 bg-white border border-gray-200 rounded-xl px-4 py-2 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
-            <option value="7 días">Últimos 7 días</option>
-            <option value="30 días">Últimos 30 días</option>
-            <option value="12 meses">Últimos 12 meses</option>
-          </select>
+            <RefreshCw
+              size={18}
+              className={cargando ? 'animate-spin' : ''}
+            />
+            Actualizar
+          </button>
+
+          <button
+            onClick={generarPDF}
+            disabled={cargando || generandoPDF || Boolean(error)}
+            className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl px-4 py-2 font-medium disabled:opacity-50"
+          >
+            <FileDown size={19} />
+            {generandoPDF ? 'Generando PDF...' : 'Generar PDF'}
+          </button>
+
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-3 py-2">
+            <CalendarDays size={19} className="text-blue-600" />
+
+            <select
+              value={periodo}
+              onChange={(e) => setPeriodo(e.target.value)}
+              className="bg-transparent outline-none text-gray-700 font-medium cursor-pointer"
+            >
+              <option value="7 días">Últimos 7 días</option>
+              <option value="30 días">Últimos 30 días</option>
+              <option value="12 meses">Últimos 12 meses</option>
+            </select>
+          </div>
         </div>
       </div>
+
+      {/* ESTADOS DE CARGA Y ERROR */}
+      {cargando && (
+        <div className="bg-white rounded-xl p-5 mb-6 text-center text-gray-600">
+          Cargando estadísticas desde el servidor...
+        </div>
+      )}
+
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 mb-6">
+          <p className="font-semibold">No se pudieron cargar las estadísticas.</p>
+          <p className="text-sm mt-1">{error}</p>
+          <button
+            onClick={cargarEstadisticas}
+            className="mt-3 text-sm font-semibold underline"
+          >
+            Intentar nuevamente
+          </button>
+        </div>
+      )}
 
       {/* TARJETAS PRINCIPALES */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
@@ -140,9 +647,9 @@ function AdminEstadisticas() {
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
           <div className="flex justify-between items-center">
             <div>
-              <p className="text-gray-500 text-sm">Ingresos estimados</p>
+              <p className="text-gray-500 text-sm">Ingresos registrados</p>
               <h2 className="text-2xl font-bold text-gray-800 mt-2">
-                Bs 48.600
+                {formatoMoneda(ingresosTotales)}
               </h2>
             </div>
             <div className="bg-green-100 p-3 rounded-xl">
@@ -150,9 +657,9 @@ function AdminEstadisticas() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-green-600 text-sm mt-4">
-            <ArrowUpRight size={17} />
-            <span>12% de crecimiento</span>
+          <div className="flex items-center gap-1 text-gray-500 text-sm mt-4">
+            <TrendingUp size={17} />
+            <span>Ventas completadas del periodo</span>
           </div>
         </div>
 
@@ -162,7 +669,7 @@ function AdminEstadisticas() {
             <div>
               <p className="text-gray-500 text-sm">Ventas realizadas</p>
               <h2 className="text-2xl font-bold text-gray-800 mt-2">
-                156
+                {totalVentas}
               </h2>
             </div>
             <div className="bg-blue-100 p-3 rounded-xl">
@@ -170,9 +677,9 @@ function AdminEstadisticas() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-green-600 text-sm mt-4">
-            <ArrowUpRight size={17} />
-            <span>8% de crecimiento</span>
+          <div className="flex items-center gap-1 text-gray-500 text-sm mt-4">
+            <TrendingUp size={17} />
+            <span>Ventas completadas del periodo</span>
           </div>
         </div>
 
@@ -182,7 +689,7 @@ function AdminEstadisticas() {
             <div>
               <p className="text-gray-500 text-sm">Clientes registrados</p>
               <h2 className="text-2xl font-bold text-gray-800 mt-2">
-                120
+                {clientes.length}
               </h2>
             </div>
             <div className="bg-purple-100 p-3 rounded-xl">
@@ -190,9 +697,9 @@ function AdminEstadisticas() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-green-600 text-sm mt-4">
-            <ArrowUpRight size={17} />
-            <span>15 nuevos clientes</span>
+          <div className="flex items-center gap-1 text-gray-500 text-sm mt-4">
+            <Users size={17} />
+            <span>Total de clientes registrados</span>
           </div>
         </div>
 
@@ -212,7 +719,7 @@ function AdminEstadisticas() {
 
           <div className="flex items-center gap-1 text-gray-500 text-sm mt-4">
             <TrendingUp size={17} />
-            <span>Registro de mascotas</span>
+            <span>Mascotas activas registradas</span>
           </div>
         </div>
 
@@ -239,7 +746,6 @@ function AdminEstadisticas() {
 
         <div className="flex gap-3 h-64">
 
-          {/* REFERENCIAS DEL EJE VERTICAL */}
           <div className="flex flex-col justify-between text-xs text-gray-400 pb-7">
             <span>{formatoMoneda(ventaMaxima)}</span>
             <span>{formatoMoneda(Math.round(ventaMaxima * 0.75))}</span>
@@ -248,19 +754,21 @@ function AdminEstadisticas() {
             <span>Bs 0</span>
           </div>
 
-          {/* BARRAS */}
           <div className="flex-1 flex items-end justify-around gap-2 border-b border-l border-gray-200 pb-0 relative">
 
             <div className="absolute inset-0 flex flex-col justify-between pointer-events-none pb-7">
-              {[0, 1, 2, 3].map(numero => (
-                <div key={numero} className="border-t border-dashed border-gray-100 w-full" />
+              {[0, 1, 2, 3].map((numero) => (
+                <div
+                  key={numero}
+                  className="border-t border-dashed border-gray-100 w-full"
+                />
               ))}
               <div />
             </div>
 
             {ventasActuales.map((item, index) => (
               <div
-                key={item.mes}
+                key={`${item.mes}-${index}`}
                 className="flex-1 h-full flex flex-col justify-end items-center gap-2 relative z-10"
               >
                 <span className="text-xs text-gray-500 font-medium">
@@ -271,7 +779,7 @@ function AdminEstadisticas() {
                   className="w-full max-w-12 bg-blue-500 hover:bg-blue-600 rounded-t-lg transition-all duration-500"
                   style={{
                     height: `${(item.ventas / ventaMaxima) * 65}%`,
-                    minHeight: '8px'
+                    minHeight: '3px'
                   }}
                   title={`${item.mes}: ${formatoMoneda(item.ventas)}`}
                 />
@@ -284,6 +792,12 @@ function AdminEstadisticas() {
 
           </div>
         </div>
+
+        {totalVentas === 0 && (
+          <p className="text-center text-sm text-gray-400 mt-4">
+            No hay ventas completadas en este periodo.
+          </p>
+        )}
       </div>
 
       {/* PRODUCTOS Y MASCOTAS */}
@@ -301,31 +815,37 @@ function AdminEstadisticas() {
                 Productos por categoría
               </h2>
               <p className="text-sm text-gray-500">
-                Distribución de productos registrados
+                Distribución de productos activos registrados
               </p>
             </div>
           </div>
 
           <div className="space-y-6">
 
-            {productos.map(producto => (
-              <div key={producto.nombre}>
-                <div className="flex justify-between mb-2">
-                  <span className="text-gray-700 font-medium">
-                    {producto.nombre}
-                  </span>
-                  <span className="text-gray-500 text-sm">
-                    {producto.cantidad}% 
-                  </span>
-                </div>
+            {productos.length > 0 ? (
+              productos.map((producto) => (
+                <div key={producto.nombre}>
+                  <div className="flex justify-between mb-2">
+                    <span className="text-gray-700 font-medium">
+                      {producto.nombre}
+                    </span>
+                    <span className="text-gray-500 text-sm">
+                      {producto.cantidad} productos
+                    </span>
+                  </div>
 
-                <BarraProgreso
-                  cantidad={producto.cantidad}
-                  total={totalProductos}
-                  color={producto.color}
-                />
-              </div>
-            ))}
+                  <BarraProgreso
+                    cantidad={producto.cantidad}
+                    total={totalProductos}
+                    color={producto.color}
+                  />
+                </div>
+              ))
+            ) : (
+              <p className="text-gray-400 text-sm">
+                No hay productos activos registrados.
+              </p>
+            )}
 
           </div>
 
@@ -351,7 +871,7 @@ function AdminEstadisticas() {
                 Estado de las mascotas
               </h2>
               <p className="text-sm text-gray-500">
-                Situación de las mascotas registradas
+                Situación de las mascotas activas registradas
               </p>
             </div>
           </div>
@@ -360,7 +880,7 @@ function AdminEstadisticas() {
             <div
               className="w-36 h-36 rounded-full flex items-center justify-center shrink-0"
               style={{
-                background: 'conic-gradient(#3b82f6 0% 52.94%, #22c55e 52.94% 88.23%, #eab308 88.23% 100%)'
+                background: segmentosMascotas
               }}
             >
               <div className="w-24 h-24 rounded-full bg-white flex flex-col items-center justify-center">
@@ -374,7 +894,7 @@ function AdminEstadisticas() {
             </div>
 
             <div className="space-y-3">
-              {mascotas.map(mascota => (
+              {mascotas.map((mascota) => (
                 <div key={mascota.nombre} className="flex items-center gap-2">
                   <span className={`w-3 h-3 rounded-full ${mascota.color}`} />
                   <div>
@@ -415,9 +935,9 @@ function AdminEstadisticas() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
 
-          {citas.map(cita => (
+          {citas.map((cita) => (
             <div
               key={cita.nombre}
               className="border border-gray-100 rounded-xl p-5"
@@ -442,7 +962,9 @@ function AdminEstadisticas() {
               </div>
 
               <p className="text-xs text-gray-500 mt-2">
-                {Math.round((cita.cantidad / totalCitas) * 100)}% del total
+                {totalCitas > 0
+                  ? Math.round((cita.cantidad / totalCitas) * 100)
+                  : 0}% del total
               </p>
             </div>
           ))}

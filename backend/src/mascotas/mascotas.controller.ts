@@ -1,3 +1,4 @@
+
 import {
   Controller,
   Get,
@@ -10,6 +11,7 @@ import {
 } from '@nestjs/common';
 
 import { MascotasService } from './mascotas.service';
+import { CrearMascotaDto } from './dto/crear-mascota.dto';
 
 @Controller('mascotas')
 export class MascotasController {
@@ -28,14 +30,14 @@ export class MascotasController {
   }
 
   @Post()
-  crear(@Body() datos: any) {
+  crear(@Body() datos: CrearMascotaDto) {
     return this.mascotasService.crear(datos);
   }
 
   @Put(':id')
   actualizar(
     @Param('id', ParseIntPipe) id: number,
-    @Body() datos: any,
+    @Body() datos: CrearMascotaDto,
   ) {
     return this.mascotasService.actualizar(id, datos);
   }

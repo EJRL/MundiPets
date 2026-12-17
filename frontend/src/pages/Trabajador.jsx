@@ -23,7 +23,7 @@ import { useInventario } from '../context/useInventario';
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:3000'
 ).replace(/\/$/, '');
-
+import { cerrarSesionSistema } from '../utils/cerrarSesion';
 function Trabajador() {
   const {
     productos = [],
@@ -806,7 +806,12 @@ async function cancelarReserva(venta) {
         </div>
 
         <button
-          onClick={() => window.location.href = '/login-personal'}
+          onClick={() => cerrarSesionSistema(
+            (ruta) => {
+              window.location.href = ruta;
+            },
+            '/login-personal'
+          )}
           className="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 flex items-center gap-2"
         >
           <LogOut size={18} />

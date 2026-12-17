@@ -66,7 +66,9 @@ function AdminProductos() {
 
   // CONTAR PRODUCTOS CON STOCK BAJO
   const stockBajo = productos.filter(
-    (producto) => producto.stock <= 5
+    (producto) =>
+      producto.estado !== 'Inactivo' &&
+      producto.stock <= 5
   ).length;
 
   // ABRIR MODAL DE REGISTRO
@@ -167,20 +169,21 @@ function AdminProductos() {
     }
   };
 
-  // ELIMINAR PRODUCTO
+  // ELIMINAR PRODUCTO (ELIMINACIÓN LÓGICA)
   const manejarEliminarProducto = async (id) => {
     const confirmar = window.confirm(
-      '¿Estás seguro de eliminar este producto?'
+      '¿Estás seguro de desactivar este producto? El producto se conservará en el inventario como Inactivo.'
     );
 
     if (!confirmar) return;
 
     try {
       await eliminarProducto(id);
-      alert('Producto eliminado correctamente.');
+
+      alert('Producto desactivado correctamente.');
     } catch (error) {
-      console.error('Error al eliminar producto:', error);
-      alert(error.message || 'No se pudo eliminar el producto.');
+      console.error('Error al desactivar producto:', error);
+      alert(error.message || 'No se pudo desactivar el producto.');
     }
   };
 
@@ -233,10 +236,12 @@ function AdminProductos() {
                 </p>
 
                 <h2 className="text-3xl font-bold text-gray-800 mt-2">
-                  {productos.reduce(
-                    (total, producto) => total + producto.stock,
-                    0
-                  )}
+                  {productos
+                    .filter((producto) => producto.estado !== 'Inactivo')
+                    .reduce(
+                      (total, producto) => total + producto.stock,
+                      0
+                    )}
                 </h2>
               </div>
 
@@ -397,8 +402,13 @@ function AdminProductos() {
                           {producto.stock}
                         </td>
 
+                        {/* ESTADO REAL DEL PRODUCTO */}
                         <td className="p-4">
-                          {producto.stock <= 5 ? (
+                          {producto.estado === 'Inactivo' ? (
+                            <span className="bg-gray-200 text-gray-700 px-3 py-1 rounded-full text-xs font-semibold">
+                              Inactivo
+                            </span>
+                          ) : producto.stock <= 5 ? (
                             <span className="bg-red-100 text-red-700 px-3 py-1 rounded-full text-xs font-semibold">
                               Stock bajo
                             </span>
@@ -420,13 +430,15 @@ function AdminProductos() {
                               <Pencil size={18} />
                             </button>
 
-                            <button
-                              onClick={() => manejarEliminarProducto(producto.id)}
-                              className="p-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200"
-                              title="Eliminar"
-                            >
-                              <Trash2 size={18} />
-                            </button>
+                            {producto.estado !== 'Inactivo' && (
+                              <button
+                                onClick={() => manejarEliminarProducto(producto.id)}
+                                className="p-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200"
+                                title="Desactivar producto"
+                              >
+                                <Trash2 size={18} />
+                              </button>
+                            )}
 
                           </div>
                         </td>

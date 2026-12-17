@@ -3,15 +3,25 @@ import { Link, NavLink } from 'react-router-dom';
 import { PawPrint, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 
+function obtenerUsuario() {
+  try {
+    const sesion = sessionStorage.getItem('usuarioAutenticado');
+    return sesion ? JSON.parse(sesion) : null;
+  } catch {
+    return null;
+  }
+}
+
 function Navbar() {
   const [menuAbierto, setMenuAbierto] = useState(false);
 
-  const sesionActiva = Boolean(
-  sessionStorage.getItem('usuarioAutenticado')
-  );
+  const usuario = obtenerUsuario();
 
-  const rutaCliente = sesionActiva ? '/cliente' : '/login';
-  const textoCliente = sesionActiva ? 'Mi cuenta' : 'Acceso clientes';
+  // Solo los clientes pueden acceder a Mi cuenta.
+  const esCliente = usuario?.rol === 'Cliente';
+
+  const rutaCliente = esCliente ? '/cliente' : '/login';
+  const textoCliente = esCliente ? 'Mi cuenta' : 'Acceso clientes';
 
   const enlaces = [
     { nombre: 'Inicio', ruta: '/' },
@@ -64,6 +74,7 @@ function Navbar() {
         </div>
 
         <button
+          type="button"
           className="md:hidden text-gray-700"
           onClick={() => setMenuAbierto(!menuAbierto)}
         >

@@ -199,20 +199,22 @@ export function InventarioProvider({ children }) {
 
     return productoNormalizado;
   }
+async function eliminarProducto(id) {
+  const respuesta = await fetch(`${API_PRODUCTOS}/${id}`, {
+    method: 'DELETE'
+  });
 
-  async function eliminarProducto(id) {
-    const respuesta = await fetch(`${API_PRODUCTOS}/${id}`, {
-      method: 'DELETE'
-    });
+  await procesarRespuesta(respuesta);
 
-    await procesarRespuesta(respuesta);
+  setProductos((anteriores) =>
+    anteriores.map((producto) =>
+      producto.id === Number(id)
+        ? { ...producto, estado: 'Inactivo' }
+        : producto
+    )
+  );
+}
 
-    setProductos((anteriores) =>
-      anteriores.filter(
-        (producto) => producto.id !== Number(id)
-      )
-    );
-  }
 
   // ==============================
   // MASCOTAS

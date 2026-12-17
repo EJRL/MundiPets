@@ -168,23 +168,25 @@ export class ProductosService {
     return this.obtenerUno(id);
   }
 
-  // ELIMINAR UN PRODUCTO
+  // ELIMINACIÓN LÓGICA DE UN PRODUCTO
   async eliminar(id: number) {
-    await this.obtenerUno(id);
+    const producto = await this.obtenerUno(id);
 
-    try {
-      await this.db.execute(
-        'DELETE FROM productos WHERE id = ?',
-        [id],
-      );
-    } catch {
+    if (producto.estado === 'Inactivo') {
       throw new BadRequestException(
-        'No se puede eliminar este producto porque está relacionado con otros registros.',
+        'Este producto ya se encuentra inactivo',
       );
     }
 
+    await this.db.execute(
+      `UPDATE productos
+       SET estado = 'Inactivo'
+       WHERE id = ?`,
+      [id],
+    );
+
     return {
-      mensaje: 'Producto eliminado correctamente',
+      mensaje: 'Producto desactivado correctamente',
     };
   }
 }

@@ -1,7 +1,13 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PawPrint, LockKeyhole, User } from 'lucide-react';
+import {
+  PawPrint,
+  LockKeyhole,
+  User,
+  ShieldCheck,
+  BriefcaseBusiness,
+} from 'lucide-react';
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:3000'
@@ -12,10 +18,16 @@ function LoginPersonal() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rolSeleccionado, setRolSeleccionado] = useState('');
   const [cargando, setCargando] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (!rolSeleccionado) {
+      alert('Por favor, selecciona Administrador o Trabajador.');
+      return;
+    }
 
     if (!email.trim() || !password) {
       alert('Por favor, completa todos los campos.');
@@ -31,7 +43,7 @@ function LoginPersonal() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          email: email.trim(),
+          email: email.trim().toLowerCase(),
           password,
         }),
       });
@@ -39,22 +51,34 @@ function LoginPersonal() {
       const datos = await respuesta.json();
 
       if (!respuesta.ok) {
-        throw new Error(datos.message || 'Correo o contraseña incorrectos.');
+        throw new Error(
+          datos.message || 'Correo o contraseña incorrectos.'
+        );
       }
 
       const usuario = datos.usuario;
 
-      if (usuario.rol !== 'Administrador' && usuario.rol !== 'Trabajador') {
-        alert('Esta cuenta no tiene acceso al panel de personal.');
+      // Comprobar que la cuenta corresponda al rol seleccionado.
+      if (usuario.rol !== rolSeleccionado) {
+        alert(
+          'ACCESO DENEGADO\n\n' +
+          `Seleccionaste: ${rolSeleccionado}\n` +
+          `Tu cuenta corresponde a: ${usuario.rol}\n\n` +
+          'Selecciona el tipo de acceso correcto.'
+        );
         return;
       }
 
-      // Guardar únicamente los datos del usuario autenticado.
-      sessionStorage.setItem('usuarioAutenticado', JSON.stringify(usuario));
+      // Solo guardar la sesión cuando el rol coincide.
+      sessionStorage.removeItem('usuarioAutenticado');
+      sessionStorage.setItem(
+        'usuarioAutenticado',
+        JSON.stringify(usuario)
+      );
 
       if (usuario.rol === 'Administrador') {
         navigate('/admin');
-      } else {
+      } else if (usuario.rol === 'Trabajador') {
         navigate('/trabajador');
       }
 
@@ -84,6 +108,49 @@ function LoginPersonal() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+
+          {/* SELECCIÓN DEL TIPO DE ACCESO */}
+          <div>
+            <label className="block text-gray-700 font-medium mb-3">
+              Selecciona tu tipo de acceso
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+
+              <button
+                type="button"
+                disabled={cargando}
+                onClick={() => setRolSeleccionado('Administrador')}
+                className={`flex flex-col items-center justify-center gap-2 p-4 rounded-xl border-2 transition ${
+                  rolSeleccionado === 'Administrador'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-gray-200 text-gray-600 hover:border-blue-300'
+                }`}
+              >
+                <ShieldCheck size={28} />
+                <span className="font-semibold">
+                  Administrador
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={cargando}
+                onClick={() => setRolSeleccionado('Trabajador')}
+                className={`flex flex-col items-center justify-center gap-2 p-4 rounded-xl border-2 transition ${
+                  rolSeleccionado === 'Trabajador'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-gray-200 text-gray-600 hover:border-blue-300'
+                }`}
+              >
+                <BriefcaseBusiness size={28} />
+                <span className="font-semibold">
+                  Trabajador
+                </span>
+              </button>
+
+            </div>
+          </div>
 
           <div>
             <label className="block text-gray-700 font-medium mb-2">
@@ -132,12 +199,15 @@ function LoginPersonal() {
           >
             {cargando ? 'Verificando...' : 'Ingresar al sistema'}
           </button>
+
         </form>
 
         <div className="text-center mt-6">
           <button
+            type="button"
             onClick={() => navigate('/')}
             className="text-blue-600 hover:underline"
+            disabled={cargando}
           >
             Volver al sitio principal
           </button>
